@@ -1,0 +1,75 @@
+x-app-service: &x-app-service
+  image: reporter-app
+  volumes:
+    - ./media:/app/media
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  env_file:
+    - .env
+
+services:
+  db:
+    image: postgres:17
+    container_name: reporter-db
+    restart: on-failure
+    env_file:
+      - .env
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $POSTGRES_USER -d $POSTGRES_DB']
+      interval: 10s
+      timeout: 10s
+      retries: 3
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5435:5432"
+
+  redis:
+    image: redis:8.2.0
+    container_name: reporter-redis
+    restart: on-failure
+    expose:
+      - "6379"
+    environment:
+      REDIS_HOST_PASSWORD: ${REDIS_HOST_PASSWORD}
+    command: ['redis-server', '--requirepass', '${REDIS_HOST_PASSWORD}']
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_HOST_PASSWORD}', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  api:
+    <<: *x-app-service
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile
+    container_name: reporter-api
+    entrypoint: ["/usr/local/bin/api_entrypoint.sh"]
+    ports:
+      - "8439:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  worker:
+    <<: *x-app-service
+    container_name: reporter-worker
+    entrypoint: ["/usr/local/bin/worker_entrypoint.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+
+volumes:
+  postgres_data:

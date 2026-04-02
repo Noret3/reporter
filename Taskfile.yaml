@@ -1,0 +1,33 @@
+version: '3'
+
+dotenv: ['.env']
+
+tasks:
+  build:
+    desc: Build project
+    cmds:
+      - docker compose build
+
+  start:
+    desc: Start app
+    interactive: true
+    cmds:
+      - docker compose up -d
+
+  stop:
+    desc: Stop app
+    interactive: true
+    cmds:
+      - docker compose down
+
+  restart:
+    desc: Restart app
+    cmds:
+      - task: stop
+      - task: start
+
+  makemigrations:
+    desc: Make migrations
+    cmds:
+      - docker compose up -d db
+      - cd backend && POSTGRES_HOST=localhost POSTGRES_PORT=5435 uv run alembic revision --autogenerate -m "{{.CLI_ARGS}}"
