@@ -119,37 +119,16 @@ class BatchHandler:
                 source=source,
             )
             session.add(batch)
-            await session.flush()
-
-            for report_req in payload.reports:
-                report = Report(
-                    batch_id=batch.id,
-                    report_type=report_req.report_type,
-                    export_format=report_req.export_format,
-                )
-                session.add(report)
-
-            results.append(batch)
+            results.append((batch, payload.reports))
 
         await session.commit()
-
-        for batch in results:
+        response: list[BatchResponse] = []
+        for batch, reports in results:
             await session.refresh(batch)
+            await source_task.kiq(batch.id, reports)
+            response.append(BatchResponse.from_model(batch))
 
-        for batch in results:
-            await source_task.kiq(batch.id)
-
-        return [
-            BatchResponse(
-                id=b.id,
-                status=b.status,
-                source_provider=b.source_provider,
-                source_format=b.source_format,
-                created_at=b.created_at,
-                updated_at=b.updated_at,
-            )
-            for b in results
-        ]
+        return response
 
     @staticmethod
     async def detail(batch_id: int, session: AsyncSession) -> BatchDetailResponse:
@@ -162,27 +141,8 @@ class BatchHandler:
         ).all()
 
         return BatchDetailResponse(
-            id=batch.id,
-            status=batch.status,
-            error=batch.error,
-            source_provider=batch.source_provider,
-            source_format=batch.source_format,
-            created_at=batch.created_at,
-            updated_at=batch.updated_at,
-            reports=[
-                ReportResponse(
-                    id=r.id,
-                    batch_id=r.batch_id,
-                    status=r.status,
-                    error=r.error,
-                    report_type=r.report_type,
-                    export_format=r.export_format,
-                    result_path=r.result_path,
-                    created_at=r.created_at,
-                    updated_at=r.updated_at,
-                )
-                for r in reports
-            ],
+            **BatchResponse.from_model(batch).model_dump(),
+            reports=[ReportResponse.from_model(r) for r in reports],
         )
 
     @staticmethod
@@ -221,15 +181,4 @@ class BatchHandler:
         batches = (
             await session.scalars(select(Batch).order_by(desc(Batch.created_at)))
         ).all()
-        return [
-            BatchResponse(
-                id=b.id,
-                status=b.status,
-                error=b.error,
-                source_provider=b.source_provider,
-                source_format=b.source_format,
-                created_at=b.created_at,
-                updated_at=b.updated_at,
-            )
-            for b in batches
-        ]
+        return [BatchResponse.from_model(b) for b in batches]
