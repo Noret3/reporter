@@ -1,5 +1,6 @@
 import os
 
+from api.v1.schemas.batches import ReportRequest
 from apps.reporting.definitions.constants import (
     BatchStatus,
     ReportStatus,
@@ -15,7 +16,7 @@ from sqlalchemy import select
 
 
 @taskiq_broker.task
-async def source_task(batch_id: int) -> None:
+async def source_task(batch_id: int, report_requests: list[ReportRequest]) -> None:
     async with async_session() as session:
         batch = await session.get(Batch, batch_id)
         if not batch:
@@ -30,14 +31,23 @@ async def source_task(batch_id: int) -> None:
                 source_provider=batch.source_provider,
                 source_format=batch.source_format,
                 source=batch.source,
+                report_types=[r.report_type for r in report_requests],
             )
 
             batch.source_cache_path = cache_path
             await session.commit()
 
-            reports = (
-                await session.scalars(select(Report).where(Report.batch_id == batch_id))
-            ).all()
+            reports: list[Report] = list()
+            for req in report_requests:
+                report = Report(
+                    batch_id=batch.id,
+                    report_type=req.report_type,
+                    export_format=req.export_format,
+                )
+                session.add(report)
+                reports.append(report)
+
+            await session.commit()
 
             for report in reports:
                 await report_task.kiq(report.id, cache_path)

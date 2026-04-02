@@ -1,3 +1,5 @@
+import json
+
 from apps.reporting.definitions.constants import (
     ExportFormat,
     ReportType,
@@ -15,6 +17,7 @@ async def process_source(
     source_provider: SourceProvider,
     source_format: SourceFormat | None,
     source: str | None,
+    report_types: list[ReportType],
 ) -> str:
     reader_key = make_reader_key(source_provider, source_format)
     reader_cls = READERS.get(reader_key)
@@ -30,11 +33,25 @@ async def process_source(
     reader = reader_cls(source)
     data = await reader.read()
 
-    cache_path = get_cache_path()
-
     if not isinstance(data, pl.DataFrame):
         data = pl.DataFrame(data)
-    data.write_json(str(cache_path))
+
+    if data.is_empty():
+        raise ValueError("Source data is empty")
+
+    rows = data.to_dicts()
+
+    for report_type in report_types:
+        transformer_cls = TRANSFORMERS.get(report_type)
+        if not transformer_cls:
+            raise NotImplementedError(
+                f"Transformer for {report_type} is not implemented"
+            )
+        transformer_cls.validate(rows)
+
+    cache_path = get_cache_path()
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False)
 
     LOGGER.debug("Source cached at %s", cache_path)
     return str(cache_path)

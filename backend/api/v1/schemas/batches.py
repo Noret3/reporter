@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from api.v1.schemas.reports import ReportResponse
 from apps.reporting.definitions.constants import (
@@ -8,6 +11,9 @@ from apps.reporting.definitions.constants import (
     SourceProvider,
 )
 from pydantic import BaseModel, Field, model_validator
+
+if TYPE_CHECKING:
+    from apps.reporting.models.batch import Batch
 
 
 class ReportRequest(BaseModel):
@@ -38,7 +44,7 @@ class BatchListRequest(BaseModel):
     batches: list[BatchCreateRequest] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def validate_batches(self) -> "BatchListRequest":
+    def validate_batches(self) -> BatchListRequest:
         seen = set()
         for batch in self.batches:
             if batch in seen:
@@ -63,6 +69,18 @@ class BatchResponse(BaseModel):
     source_format: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    @classmethod
+    def from_model(cls, batch: Batch) -> BatchResponse:
+        return cls(
+            id=batch.id,
+            status=batch.status,
+            error=batch.error,
+            source_provider=batch.source_provider,
+            source_format=batch.source_format,
+            created_at=batch.created_at,
+            updated_at=batch.updated_at,
+        )
 
 
 class BatchDetailResponse(BatchResponse):
